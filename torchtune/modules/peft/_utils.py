@@ -117,7 +117,7 @@ def get_adapter_state_dict(
 ) -> dict[str, Any]:
     """
     Return the subset of the full state_dict from a model that correspond to an adapter.
-    Assumes that "lora" and "magnitude" are unique names for adapter parameters, and
+    Assumes that "lora", "molora", "router", and "magnitude" are unique names for adapter parameters, and
     that the state_dict is not sharded. All returned parameters are moved to CPU.
 
     Args:
@@ -129,7 +129,7 @@ def get_adapter_state_dict(
         only adapter parameters.
 
     """
-    adapter_key_filter = lambda x: "lora" in x or "magnitude" in x
+    adapter_key_filter = lambda x: "lora" in x or "molora" in x or "router" in x or "logit_scale" in x or "magnitude" in x
     return {k: v.to(device) for k, v in state_dict.items() if adapter_key_filter(k)}
 
 
@@ -364,7 +364,7 @@ def validate_missing_and_unexpected_for_lora(
             if lora_unexpected is nonempty.
     """
     if state_dict_keys is not None:
-        is_lora_key = lambda x: "lora" in x or "magnitude" in x
+        is_lora_key = lambda x: "lora" in x or "molora" in x or "router" in x or "logit_scale" in x or "magnitude" in x
         base_state_dict = set(k for k in state_dict_keys if not is_lora_key(k))
         lora_state_dict = set(k for k in state_dict_keys if is_lora_key(k))
         base_missing_set = set(base_missing or [])

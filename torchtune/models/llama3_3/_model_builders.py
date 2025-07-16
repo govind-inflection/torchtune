@@ -35,3 +35,11 @@ Builder for creating a Llama3.3 70B model with QLoRA enabled. Base model weights
 that LoRA is applied to are quantized per the QLoRA paper: https://arxiv.org/abs/2305.14314.
 Please see `lora_llama3_1_70b` for full API arguments.
 """
+
+
+molora_llama3_3_70b = molora_llama3_1_70b
+
+molora_llama3_3_70b.__doc__ = """
+Builder for creating a Llama3.3 70B model with MoLoRA enabled.
+Please see `molora_llama3_1_70b` for full API arguments.
+"""

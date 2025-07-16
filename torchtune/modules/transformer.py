@@ -7,9 +7,11 @@ import copy
 from typing import Callable, Optional, Union
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 from torchtune.modules import MultiHeadAttention
 from torchtune.modules.attention_utils import _MaskType
+from torchtune.modules.peft import MoLoRALinear
 
 from torchtune.utils import deprecated
 
@@ -687,3 +689,128 @@ class TransformerDecoder(nn.Module):
             output = self.output(h).float()
 
         return output
+
+
+
+class TransformerDecoderWithMoLoRA(TransformerDecoder):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+    def forward(
+        self,
+        tokens: Optional[torch.Tensor],
+        *,
+        mask: Optional[_MaskType] = None,
+        encoder_input: Optional[torch.Tensor] = None,
+        encoder_mask: Optional[torch.Tensor] =  None,
+        input_pos: Optional[torch.Tensor] = None,
+        input_embeds: Optional[torch.Tensor] = None,
+        return_router_logits: bool = False,
+        inference_mode: bool = True,
+    ) -> Union[torch.Tensor, list[torch.Tensor]]:
+        """
+        Args:
+            tokens (Optional[torch.Tensor]): input tensor with shape ``[b x s]``
+            mask (Optional[_MaskType]): Used to mask the scores after the query-key multiplication
+                and before the softmax. This parameter is required during inference if caches have been setup.
+                Either:
+
+                A boolean tensor with shape ``[b x s x s]``, ``[b x s x self.encoder_max_cache_seq_len]``,
+                or ``[b x s x self.encoder_max_cache_seq_len]`` if using KV-cacheing with encoder/decoder layers.
+                A value of True in row ``i`` and column ``j`` means token ``i`` attends to token ``j``. A value of False means
+                token ``i`` does not attend to token ``j``. If no mask is specified, a causal mask
+                is used by default.
+
+                A :class:`~torch.nn.attention.flex_attention.BlockMask` for document masking in a packed sequence
+                created via `create_block_mask <https://pytorch.org/blog/flexattention/#mask-mods>`_. We  use
+                :func:`~torch.nn.attention.flex_attention.flex_attention` when computing attention with block masks.
+                Default is None.
+            encoder_input (Optional[torch.Tensor]): Optional input embeds from the encoder. Shape ``[b x s_e x d_e]``
+            encoder_mask (Optional[torch.Tensor]):  Boolean tensor defining a relational matrix between
+                tokens and encoder embeddings. A True value at position ``i,j`` means token ``i`` can attend
+                to embedding ``j`` in the decoder. Mask has shape ``[b x s x s_e]``. Default is None,
+                but this is required during inference if the model has been setup with any layers
+                which use encoder embeddings and caches have been setup.
+            input_pos (Optional[torch.Tensor]): Optional tensor which contains the position ids
+                of each token. During training, this is used to indicate the positions
+                of each token relative to its sample when packed, shape ``[b x s]``.
+                During inference, this indicates the position of the current token.
+                This parameter is required during inference if caches have been setup. Default is None.
+            input_embeds (Optional[torch.Tensor]): Pass these instead of tokens to short-circuit token embeddings
+                and skip straight to the transformer layers. Shape ``[b x s x d]``. Default: None
+
+        Returns:
+            Union[torch.Tensor, list[torch.Tensor]]: output tensor with shape ``[b x s x v]`` if `self.skip_output_layer=False`
+            and ``[b x s x d]`` otherwise, or a list of layer output tensors defined by ``output_hidden_states`` with the
+            final output tensor appended to the list.
+
+        Note:
+            At the very first step of inference, when the model is provided with a prompt,
+            ``input_pos`` should contain the positions of all of the tokens in the prompt.
+            For a single-batch prompt, or a batch of prompts with identical lengths, this
+            will be ``torch.arange(prompt_length)``. For a batch of varying-length prompts,
+            shorter prompts are left-padded and position ids are correspondingly right-shifted,
+            thus positional ids should be of shape ``[b, padded_prompt_length]``.
+            This is because we will need to retrieve the positional embeddings for each input id.
+            In the subsequent steps, if the model has been setup with KV-caches, ``input_pos`` will contain
+            the position(s) of the current token(s) ``torch.tensor([padded_prompt_length])``. Otherwise,
+            ``input_pos`` will contain all the position ids up to the current token.
+
+        Shape notation:
+            - b: batch size
+            - s: token sequence length
+            - s_e: encoder sequence length
+            - v: vocab size
+            - d: token embed dim
+            - d_e: encoder embed dim
+            - m_s: max seq len
+        """
+
+        self._validate_inputs(
+            tokens=tokens,
+            mask=mask,
+            encoder_input=encoder_input,
+            encoder_mask=encoder_mask,
+            input_pos=input_pos,
+            input_embeds=input_embeds,
+        )
+
+        # shape: [b, s, d]
+        h = self.tok_embeddings(tokens) if input_embeds is None else input_embeds
+        
+        hidden = []
+        router_logits = []
+        for i, layer in enumerate(self.layers):
+            if i in self.output_hidden_states:
+                hidden.append(h)
+            # shape: [b, s, d]
+            h = layer(
+                h,
+                mask=mask,
+                encoder_input=encoder_input,
+                encoder_mask=encoder_mask,
+                input_pos=input_pos,
+            )
+
+            # Collect router weights from MoLoRA modules
+            if return_router_logits:
+                for name, module in layer.attn.named_modules():
+                    if isinstance(module, MoLoRALinear):
+                        router_logits.append(module.router_logits)
+                        module.router_logits = None
+                
+                for name, module in layer.mlp.named_modules():
+                    if isinstance(module, MoLoRALinear):
+                        router_logits.append(module.router_logits)
+                        module.router_logits = None
+                        
+        if len(self.layers) in self.output_hidden_states:
+            hidden.append(h)
+
+        # shape: [b, seq_len, out_dim]
+        output = self.unembed(h)
+
+        # Output list if hidden states are requested, otherwise just the output
+        # TODO: always output a list to have a consistent output type
+        output = output if not hidden else [*hidden, output]
+        return (output, router_logits) if return_router_logits else output

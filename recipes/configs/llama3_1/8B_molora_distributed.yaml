@@ -1,0 +1,240 @@
+# Config for multi-device MoLoRA finetuning in molora_finetune_distributed.py
+# using a Llama3.1 8B Instruct model
+#
+# This config assumes that you've run the following command before launching
+# this run:
+#   tune download meta-llama/Meta-Llama-3.1-8B-Instruct --output-dir /tmp/Meta-Llama-3.1-8B-Instruct --ignore-patterns "original/consolidated.00.pth"
+#
+# To launch on 2 devices, run the following command from root:
+#   tune run --nproc_per_node 2 molora_finetune_distributed --config llama3_1/8B_molora_distributed
+#
+# You can add specific overrides through the command line. For example
+# to override the checkpointer directory while launching training
+# you can run:
+#   tune run --nproc_per_node 2 molora_finetune_distributed --config llama3_1/8B_molora_distributed checkpointer.checkpoint_dir=<YOUR_CHECKPOINT_DIR>
+#
+# This config works best when the model is being fine-tuned on 2+ GPUs.
+# For single device MoLoRA finetuning please use 8B_molora_single_device.yaml
+
+model_dir: /mnt/vast/share/inf2-training/models/open_source/Meta-Llama-3.1-8B-Instruct
+output_dir: /mnt/vast/share/inf2-training/experiments/llama3_1_8B_molora/checkpoints
+
+# Model Arguments
+model:
+  _component_: torchtune.models.llama3_1.molora_llama3_1_8b
+  molora_attn_modules: ['q_proj', 'v_proj', 'output_proj']
+  apply_molora_to_mlp: True
+  apply_molora_to_output: False
+  lora_rank: 4  # higher increases accuracy and memory
+  lora_alpha: 8  # usually alpha=2*rank
+  molora_num_blocks: 4
+  lora_dropout: 0.0
+
+# Tokenizer
+tokenizer:
+  _component_: torchtune.models.llama3.llama3_tokenizer
+  path: ${model_dir}/original/tokenizer.model
+  max_seq_len: 2048
+
+checkpointer:
+  _component_: torchtune.training.FullModelHFCheckpointer
+  checkpoint_dir: ${model_dir}
+  checkpoint_files: [
+    model-00001-of-00004.safetensors,
+    model-00002-of-00004.safetensors,
+    model-00003-of-00004.safetensors,
+    model-00004-of-00004.safetensors
+  ]
+  recipe_checkpoint: null
+  output_dir: ${output_dir}
+  model_type: LLAMA3
+resume_from_checkpoint: False
+save_adapter_weights_only: True
+
+# Dataset and Sampler
+dataset:
+  - _component_: torchtune.datasets.chat_dataset
+    split: train[:]
+    source: json
+    data_files: /mnt/vast/share/data/eq/conversations_en.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    class_label: 0
+  # - _component_: inf2_training.torchtune_adapter.torchtune.datasets.inf1_sft_dataset
+  #   packed: True
+  #   train_on_input: False
+  #   drop_system_prompt: True
+  #   jsonl_path: /mnt/vast/data/gold/inflection1/prod-fudge-justpi-1-1/sft/ad_jpi_9_21_f353_sftdpo_sft_d4h2_lm_identity_fixed.jsonl
+  #   class_label: 0
+  #   split: train[:500]
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/inflection3_1_2/tulu3-sft-correct.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    split: train[:1500] #[:5%]
+    class_label: 1
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-code.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    split: train[:100]
+    conversation_style: openai
+    class_label: 1
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-math-filtered.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    split: train[:100]
+    class_label: 1
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/5_23_2025_real_users_pi_conversations_chatml_classified_ranked_hq.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    split: train[:1000]
+    class_label: 0
+  # - _component_: torchtune.datasets.chat_dataset
+  #   source: json
+  #   data_files: /mnt/vast/share/data/identity_sft_output_multiturn_long_part_2.jsonl
+  #   conversation_column: messages
+  #   train_on_input: False
+  #   packed: True
+  #   conversation_style: openai
+  #   split: train[:]
+  #   class_label: 0
+  # - _component_: torchtune.datasets.chat_dataset
+  #   source: json
+  #   data_files: /mnt/vast/share/data/inflection3_1_2/identity_sft_output_multiturn_long.jsonl
+  #   conversation_column: messages
+  #   train_on_input: False
+  #   packed: True
+  #   conversation_style: openai
+  #   split: train[:]
+  #   class_label: 0
+  # - _component_: torchtune.datasets.chat_dataset
+  #   source: json
+  #   data_files: /mnt/vast/share/data/inflection3_1_2/identity_sft_output_multiturn_long_1.jsonl
+  #   conversation_column: messages
+  #   train_on_input: False
+  #   packed: True
+  #   conversation_style: openai
+  #   split: train[:]
+  #   class_label: 0
+  # - _component_: inf2_training.torchtune_adapter.torchtune.datasets.text_completion_dataset
+  #   source: json
+  #   data_files: /mnt/vast/data/silver/inflection2/tool_calling/converted_tool_calls_dataset/train.jsonl
+  #   column: tokenized_messages
+  #   add_eos: False
+  #   packed: True
+  #   split: train[:]
+  #   class_label: 1
+  # - _component_: inf2_training.torchtune_adapter.torchtune.datasets.text_completion_dataset
+  #   source: json
+  #   data_files: /mnt/vast/data/silver/inflection2/tool_calling/converted_tool_calls_dataset_v2/train.jsonl
+  #   column: tokenized_messages
+  #   add_eos: False
+  #   packed: True
+  #   split: train[:]
+  #   class_label: 1
+  
+
+collate_fn: torchtune.data.padded_collate_sft_with_classes
+
+seed: null
+shuffle: True
+
+# Validation
+run_val_every_n_steps: null  # Change to an integer to enable validation every N steps
+dataset_val:
+  - _component_: torchtune.datasets.alpaca_cleaned_dataset
+    split: train[95%:]
+    class_label: 0
+batch_size_val: ${batch_size}
+
+# Optimizer and Scheduler
+optimizer:
+  _component_: torch.optim.AdamW
+  fused: True
+  weight_decay: 0.01
+  lr: 3e-3
+lr_scheduler:
+  _component_: torchtune.training.lr_schedulers.get_cosine_schedule_with_warmup
+  num_warmup_steps: 100
+
+task_loss:
+  _component_: torchtune.modules.loss.CEWithChunkedOutputLoss
+
+aux_loss_weight: 2
+
+# Class-specific target alpha values for auxiliary KL loss
+# Each class ID maps to a target alpha value for the first router output
+# The remaining weight (1 - target_alpha) is evenly distributed among the other router outputs
+class_target_alphas:
+  0: 0.99
+  1: 0.99
+  # 0: 0.70  # Class 0: 95% backbone, 5% distributed among LoRA blocks
+  # 1: 0.95  # Class 1: 90% backbone, 10% distributed among LoRA blocks  
+  # 2: 0.85  # Class 2: 85% backbone, 15% distributed among LoRA blocks
+  # Classes not specified here will be masked out from the auxiliary loss
+
+# Training
+epochs: 5
+batch_size: 1
+max_steps_per_epoch: null
+gradient_accumulation_steps: 4  # Use to increase effective batch size
+clip_grad_norm: null
+compile: False  # torch.compile the model + loss, True increases speed + decreases memory
+
+# Logging
+metric_logger:
+  # _component_: torchtune.training.metric_logging.WandBLogger
+  # project: torchtune
+  _component_: torchtune.training.metric_logging.DiskLogger
+  log_dir: ${output_dir}/logs
+log_every_n_steps: 1
+log_peak_memory_stats: True
+log_level: INFO  # DEBUG, WARN, etc.
+
+# Environment
+device: cuda
+dtype: bf16
+enable_activation_checkpointing: True  # True reduces memory
+enable_activation_offloading: True  # True reduces memory
+fsdp_cpu_offload: True
+
+# Profiler (disabled)
+profiler:
+  _component_: torchtune.training.setup_torch_profiler
+  enabled: False
+
+  #Output directory of trace artifacts
+  output_dir: ${output_dir}/profiling_outputs
+
+  #`torch.profiler.ProfilerActivity` types to trace
+  cpu: True
+  cuda: True
+
+  #trace options passed to `torch.profiler.profile`
+  profile_memory: False
+  with_stack: False
+  record_shapes: True
+  with_flops: False
+
+  # `torch.profiler.schedule` options:
+  # wait_steps -> wait, warmup_steps -> warmup, active_steps -> active, num_cycles -> repeat
+  wait_steps: 5
+  warmup_steps: 3
+  active_steps: 2
+  num_cycles: 1 

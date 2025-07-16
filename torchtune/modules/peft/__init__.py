@@ -17,6 +17,7 @@ from ._utils import (  # noqa
 )
 from .dora import DoRALinear
 from .lora import LoRALinear, QATLoRALinear, TrainableParams
+from .molora import MoLoRALinear, QATMoLoRALinear
 
 
 __all__ = [
@@ -24,6 +25,8 @@ __all__ = [
     "DoRALinear",
     "LoRALinear",
     "QATLoRALinear",
+    "MoLoRALinear",
+    "QATMoLoRALinear",
     "get_adapter_params",
     "set_trainable_params",
     "validate_missing_and_unexpected_for_lora",

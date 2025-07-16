@@ -935,6 +935,11 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
                 logger.warning(
                     "Saving Llama4 adapter weights to PEFT format is not supported, saving to torchtune format instead"
                 )
+            elif (training.ADAPTER_CONFIG in state_dict and 
+                  state_dict[training.ADAPTER_CONFIG].get("peft_type") == "MOLORA"):
+                logger.warning(
+                    "Saving MoLoRA adapter weights to PEFT format is not supported, saving to torchtune format instead"
+                )
             else:
                 config = (
                     self._config["text_config"]
@@ -982,6 +987,10 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
             elif self._model_type == ModelType.LLAMA3_VISION:
                 logger.warning(
                     "PEFT integration for Llama3.2 Vision is not supported, skipping adapter config save"
+                )
+            elif state_dict[training.ADAPTER_CONFIG].get("peft_type") == "MOLORA":
+                logger.warning(
+                    "PEFT integration for MoLoRA is not supported, skipping adapter config save"
                 )
             else:
                 state_dict[

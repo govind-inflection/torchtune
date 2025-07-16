@@ -174,12 +174,14 @@ class CheckpointClient:
                 }
             )
 
-            get_merged_lora_ckpt(
-                ckpt_dict[training.MODEL_KEY],
-                adapter_config["r"],
-                adapter_config["lora_alpha"],
-                use_distributed_barriers=not single_device,
-            )
+            # Only merge LoRA weights for LORA adapters, not MOLORA
+            if adapter_config.get("peft_type") == "LORA":
+                get_merged_lora_ckpt(
+                    ckpt_dict[training.MODEL_KEY],
+                    adapter_config["r"],
+                    adapter_config["lora_alpha"],
+                    use_distributed_barriers=not single_device,
+                )
 
         dcp_saver = self._get_dcp_checkpointer()
 
@@ -366,9 +368,11 @@ class CheckpointClient:
                     }
                 )
 
-                get_merged_lora_ckpt(
-                    model_state_dict, adapter_config["r"], adapter_config["lora_alpha"]
-                )
+                # Only merge LoRA weights for LORA adapters, not MOLORA
+                if adapter_config.get("peft_type") == "LORA":
+                    get_merged_lora_ckpt(
+                        model_state_dict, adapter_config["r"], adapter_config["lora_alpha"]
+                    )
 
             checkpoint_dict.update(
                 {
@@ -528,12 +532,14 @@ class CheckpointClient:
                 }
             )
 
-            get_merged_lora_ckpt(
-                checkpoint_dict[training.MODEL_KEY],
-                adapter_config["r"],
-                adapter_config["lora_alpha"],
-                use_distributed_barriers=not single_device,
-            )
+            # Only merge LoRA weights for LORA adapters, not MOLORA
+            if adapter_config.get("peft_type") == "LORA":
+                get_merged_lora_ckpt(
+                    checkpoint_dict[training.MODEL_KEY],
+                    adapter_config["r"],
+                    adapter_config["lora_alpha"],
+                    use_distributed_barriers=not single_device,
+                )
 
         adapter_only = False
         dcp_checkpointer = self._get_dcp_checkpointer()

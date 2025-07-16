@@ -17,13 +17,14 @@
 # For single device LoRA finetuning please use 8B_lora_single_device.yaml
 # or 8B_qlora_single_device.yaml
 
-output_dir: /tmp/torchtune/llama3_1_8B/lora # /tmp may be deleted by your system. Change it to your preference.
+model_dir: /mnt/vast/share/inf2-training/models/open_source/Meta-Llama-3.1-8B-Instruct
+output_dir: /mnt/vast/share/inf2-training/experiments/llama3_1_8B_molora/checkpoints
 
 # Tokenizer
 tokenizer:
   _component_: torchtune.models.llama3.llama3_tokenizer
-  path: /tmp/Meta-Llama-3.1-8B-Instruct/original/tokenizer.model
-  max_seq_len: null
+  path: ${model_dir}/original/tokenizer.model
+  max_seq_len: 4096
 
 # Model Arguments
 model:
@@ -37,7 +38,7 @@ model:
 
 checkpointer:
   _component_: torchtune.training.FullModelHFCheckpointer
-  checkpoint_dir: /tmp/Meta-Llama-3.1-8B-Instruct/
+  checkpoint_dir: ${model_dir}
   checkpoint_files: [
     model-00001-of-00004.safetensors,
     model-00002-of-00004.safetensors,
@@ -52,9 +53,46 @@ save_adapter_weights_only: False
 
 # Dataset and Sampler
 dataset:
-  _component_: torchtune.datasets.alpaca_cleaned_dataset
-  packed: False  # True increases speed
-  split: train[:95%]
+  - _component_: torchtune.datasets.chat_dataset
+    split: train[:]
+    source: json
+    data_files: /mnt/vast/share/data/eq/conversations_en.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/inflection3_1_2/tulu3-sft-correct.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    split: train[:1000] #[:5%]
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-code.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    split: train[:100]
+    conversation_style: openai
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-math-filtered.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    split: train[:100]
+  - _component_: torchtune.datasets.chat_dataset
+    source: json
+    data_files: /mnt/vast/share/data/5_23_2025_real_users_pi_conversations_chatml_classified_ranked_hq.jsonl
+    conversation_column: messages
+    train_on_input: False
+    packed: True
+    conversation_style: openai
+    split: train[:1000]
 seed: null
 shuffle: True
 
@@ -73,16 +111,16 @@ optimizer:
   lr: 3e-4
 lr_scheduler:
   _component_: torchtune.training.lr_schedulers.get_cosine_schedule_with_warmup
-  num_warmup_steps: 100
+  num_warmup_steps: 10
 
 loss:
   _component_: torchtune.modules.loss.LinearCrossEntropyLoss
 
 # Training
-epochs: 1
+epochs: 10
 batch_size: 2
 max_steps_per_epoch: null
-gradient_accumulation_steps: 8  # Use to increase effective batch size
+gradient_accumulation_steps: 4  # Use to increase effective batch size
 clip_grad_norm: null
 compile: False  # torch.compile the model + loss, True increases speed + decreases memory
 
@@ -97,8 +135,8 @@ log_level: INFO  # DEBUG, WARN, etc.
 # Environment
 device: cuda
 dtype: bf16
-enable_activation_checkpointing: False  # True reduces memory
-enable_activation_offloading: False  # True reduces memory
+enable_activation_checkpointing: True  # True reduces memory
+enable_activation_offloading: True  # True reduces memory
 
 
 # Profiler (disabled)

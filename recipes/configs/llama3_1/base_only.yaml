@@ -1,0 +1,49 @@
+# Config for testing MoLoRA inference recipe with base Llama3.1 model only
+# No MoLoRA adapters - just the base model
+#
+# To launch, run the following command from root torchtune directory:
+#    tune run molora_generate --config llama3_1/8B_base_only
+
+output_dir: ./ # Not needed for inference
+
+# Model arguments - use base Llama3.1 model, not MoLoRA
+model:
+  _component_: torchtune.models.llama3_1.llama3_1_8b
+
+# Checkpointer configuration - only loads base model
+checkpointer:
+  _component_: torchtune.training.FullModelHFCheckpointer
+  checkpoint_dir: /mnt/vast/share/inf2-training/models/open_source/Meta-Llama-3.1-8B-Instruct
+  checkpoint_files: [
+    model-00001-of-00004.safetensors,
+    model-00002-of-00004.safetensors,
+    model-00003-of-00004.safetensors,
+    model-00004-of-00004.safetensors
+  ]
+  output_dir: ${output_dir}
+  model_type: LLAMA3
+  should_load_recipe_state: False
+
+# Environment
+device: cuda
+dtype: bf16
+seed: 1234
+
+# Tokenizer arguments
+tokenizer:
+  _component_: torchtune.models.llama3.llama3_tokenizer
+  path: /mnt/vast/share/inf2-training/models/open_source/Meta-Llama-3.1-8B-Instruct/original/tokenizer.model
+  max_seq_len: null
+  prompt_template: null
+
+# Generation arguments
+prompt:
+  system: "You are a helpful AI assistant."
+  user: "What is 2+2?"
+max_new_tokens: 50
+temperature: 0.7
+top_k: 50
+
+enable_kv_cache: True
+
+quantizer: null

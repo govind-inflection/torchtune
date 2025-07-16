@@ -695,6 +695,39 @@ _ALL_RECIPES = [
         ],
         supports_distributed=True,
     ),
+    Recipe(
+        name="molora_finetune_distributed",
+        file_path="molora_finetune_distributed.py",
+        configs=[
+            Config(
+                name="llama3_1/8B_molora_distributed",
+                file_path="llama3_1/8B_molora_distributed.yaml",
+            ),
+        ],
+        supports_distributed=True,
+    ),
+    Recipe(
+        name="molora_generate",
+        file_path="molora_generate.py",
+        configs=[
+            Config(
+                name="llama3_1/8B_molora_generation",
+                file_path="llama3_1/8B_molora_generation.yaml",
+            ),
+        ],
+        supports_distributed=False,
+    ),
+    Recipe(
+        name="molora_finetune_single_device",
+        file_path="molora_finetune_single_device.py",
+        configs=[
+            Config(
+                name="llama3_1/8B_molora_single_device",
+                file_path="llama3_1/8B_molora_single_device.yaml",
+            ),
+        ],
+        supports_distributed=False,
+    ),
 ]
 
 
