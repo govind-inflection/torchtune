@@ -603,6 +603,7 @@ def get_model_checkpoint_path(
 
     # Case 2: Loading the recipe state, but its full finetuning (no adapter)
     elif not has_adapter_checkpoint:
+        print("WE DONT HAVE ADAPTER CHECKPOINT")
         input_dir = output_dir
 
     # Case 3: Loading the recipe state and has an adapter.

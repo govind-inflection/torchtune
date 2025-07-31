@@ -705,7 +705,7 @@ class TransformerDecoderWithMoLoRA(TransformerDecoder):
         encoder_mask: Optional[torch.Tensor] =  None,
         input_pos: Optional[torch.Tensor] = None,
         input_embeds: Optional[torch.Tensor] = None,
-        return_router_logits: bool = False,
+        return_router_logits: bool = True,
         inference_mode: bool = True,
     ) -> Union[torch.Tensor, list[torch.Tensor]]:
         """
@@ -806,7 +806,6 @@ class TransformerDecoderWithMoLoRA(TransformerDecoder):
                         
         if len(self.layers) in self.output_hidden_states:
             hidden.append(h)
-
         # shape: [b, seq_len, out_dim]
         output = self.unembed(h)
 

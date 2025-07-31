@@ -164,6 +164,8 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
         self._log_peak_memory_stats = cfg.get("log_peak_memory_stats", False)
         self._logger = utils.get_logger(cfg.log_level)
 
+        self.save_every_n_steps = cfg.get("save_every_n_steps")
+
         if (
             self._log_peak_memory_stats
             and self._device.type not in VALID_BACKENDS_FOR_MEMORY_STATS
@@ -289,6 +291,8 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
         # Capture scalar outputs is required to compile MoE
         torch._dynamo.config.capture_scalar_outputs = True
 
+        # print(f"molora weights state dict: {checkpoint_dict[training.ADAPTER_KEY]}")
+
         self._model = self._setup_model(
             cfg_model=cfg.model,
             enable_activation_checkpointing=self._enable_activation_checkpointing,
@@ -309,7 +313,7 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
             cfg_optimizer=cfg.optimizer,
             opt_state_dict=(
                 checkpoint_dict[training.OPT_KEY]
-                if training.OPT_KEY in checkpoint_dict
+                if training.OPT_KEY in checkpoint_dict and self._resume_from_checkpoint
                 else None
             ),
         )
@@ -344,6 +348,7 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
         # initialize loss
         self._task_loss_fn = config.instantiate(cfg.task_loss)
         self._aux_loss_weight = cfg.aux_loss_weight
+        self._task_loss_weight = cfg.task_loss_weight
 
         self._class_target_alphas = cfg.get("class_target_alphas", {})
         if not self._class_target_alphas:
@@ -404,6 +409,13 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
         ):
             self._steps_per_epoch = self.max_steps_per_epoch
         self.global_step = self.epochs_run * self._steps_per_epoch
+
+        self.checkpoint_dir_prefix = ""
+        if self.save_every_n_steps is None:
+            self.save_every_n_steps = self._steps_per_epoch
+            self.checkpoint_dir_prefix = "epoch"
+        else:
+            self.checkpoint_dir_prefix = "step"
 
         # Learning rate scheduler can only be set up after number of steps
         # has been computed
@@ -495,6 +507,9 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
                 self._apply_molora_to_mlp,
                 self._apply_molora_to_output,
             ),
+            "apply_molora_to_mlp": self._apply_molora_to_mlp,
+            "apply_molora_to_output": self._apply_molora_to_output,
+            "molora_attn_modules": self._molora_attn_modules,
             "peft_type": "MOLORA",
         }
 
@@ -705,6 +720,7 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
             epoch=epoch,
             adapter_config=self._adapter_config.copy(),
             adapter_only=self._save_adapter_weights_only,
+            dir_prefix=self.checkpoint_dir_prefix,
         )
 
     def train(self) -> None:
@@ -843,6 +859,13 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
                     # will include multiple forward / backward passes if gradient accumulation > 1
                     self._profiler.step()
 
+                    # If not last checkpoint
+                    if (
+                        self.global_step % self.save_every_n_steps == 0
+                        and curr_epoch != self.total_epochs - 1
+                    ):
+                        self.save_checkpoint(epoch=curr_epoch)
+
                     # Run validation after gradient update
                     if (
                         self._run_val_every_n_steps is not None
@@ -897,7 +920,7 @@ class MoLoRAFinetuneRecipeDistributed(FTRecipeInterface):
 
         del router_outputs
         print("aux_loss", aux_loss)
-        return 0.0 * task_loss + self._aux_loss_weight * aux_loss
+        return self._task_loss_weight * task_loss + self._aux_loss_weight * aux_loss
 
     def _compute_class_KL_loss(self, router_outputs: list[torch.Tensor], class_labels: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
         """

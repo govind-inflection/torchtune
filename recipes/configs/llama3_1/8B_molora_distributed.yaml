@@ -48,13 +48,18 @@ checkpointer:
   recipe_checkpoint: null
   output_dir: ${output_dir}
   model_type: LLAMA3
+  adapter_checkpoint: /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17209/checkpoints/epoch_4/adapter_model.pt
+    # /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17038/checkpoints/epoch_4/adapter_model.pt .99-0.0 finetuned
+  # /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17036/checkpoints/epoch_2/adapter_model.pt .99-0.0 router checkpoint #/mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17007/checkpoints/epoch_1/adapter_model.pt #/mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_16999/checkpoints/epoch_4/adapter_model.pt #/mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_16824/checkpoints/epoch_1/adapter_model.pt
+  load_adapter_from_checkpoint: True
+  # should_load_recipe_state: False
 resume_from_checkpoint: False
-save_adapter_weights_only: True
+save_adapter_weights_only: False
 
 # Dataset and Sampler
 dataset:
   - _component_: torchtune.datasets.chat_dataset
-    split: train[:]
+    split: train[:10]
     source: json
     data_files: /mnt/vast/share/data/eq/conversations_en.jsonl
     conversation_column: messages
@@ -76,35 +81,36 @@ dataset:
     train_on_input: False
     packed: True
     conversation_style: openai
-    split: train[:1500] #[:5%]
+    split: train[:10] #[:500] #[:5%]
     class_label: 1
-  - _component_: torchtune.datasets.chat_dataset
-    source: json
-    data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-code.jsonl
-    conversation_column: messages
-    train_on_input: False
-    packed: True
-    split: train[:100]
-    conversation_style: openai
-    class_label: 1
-  - _component_: torchtune.datasets.chat_dataset
-    source: json
-    data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-math-filtered.jsonl
-    conversation_column: messages
-    train_on_input: False
-    packed: True
-    conversation_style: openai
-    split: train[:100]
-    class_label: 1
-  - _component_: torchtune.datasets.chat_dataset
-    source: json
-    data_files: /mnt/vast/share/data/5_23_2025_real_users_pi_conversations_chatml_classified_ranked_hq.jsonl
-    conversation_column: messages
-    train_on_input: False
-    packed: True
-    conversation_style: openai
-    split: train[:1000]
-    class_label: 0
+  # - _component_: torchtune.datasets.chat_dataset
+  #   source: json
+  #   data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-code.jsonl
+  #   conversation_column: messages
+  #   train_on_input: False
+  #   packed: True
+  #   split: train[:100]
+  #   conversation_style: openai
+  #   class_label: 1
+  # - _component_: torchtune.datasets.chat_dataset
+  #   source: json
+  #   data_files: /mnt/vast/share/data/inflection3_1_2/tulu-3-sft-personas-math-filtered.jsonl
+  #   conversation_column: messages
+  #   train_on_input: False
+  #   packed: True
+  #   conversation_style: openai
+  #   split: train[:100]
+  #   class_label: 1
+  # - _component_: torchtune.datasets.chat_dataset
+  #   source: json
+  #   data_files: /mnt/vast/share/data/5_23_2025_real_users_pi_conversations_chatml_classified_ranked_hq.jsonl
+  #   conversation_column: messages
+  #   train_on_input: False
+  #   packed: True
+  #   conversation_style: openai
+  #   split: train[:200]
+  #   class_label: 0
+
   # - _component_: torchtune.datasets.chat_dataset
   #   source: json
   #   data_files: /mnt/vast/share/data/identity_sft_output_multiturn_long_part_2.jsonl
@@ -168,21 +174,22 @@ optimizer:
   _component_: torch.optim.AdamW
   fused: True
   weight_decay: 0.01
-  lr: 3e-3
+  lr: 3e-4
 lr_scheduler:
   _component_: torchtune.training.lr_schedulers.get_cosine_schedule_with_warmup
-  num_warmup_steps: 100
+  num_warmup_steps: 10
 
 task_loss:
   _component_: torchtune.modules.loss.CEWithChunkedOutputLoss
 
-aux_loss_weight: 2
+aux_loss_weight: 1
+task_loss_weight: 1 # set to 0 to only train router
 
 # Class-specific target alpha values for auxiliary KL loss
 # Each class ID maps to a target alpha value for the first router output
 # The remaining weight (1 - target_alpha) is evenly distributed among the other router outputs
 class_target_alphas:
-  0: 0.99
+  0: 0.0
   1: 0.99
   # 0: 0.70  # Class 0: 95% backbone, 5% distributed among LoRA blocks
   # 1: 0.95  # Class 1: 90% backbone, 10% distributed among LoRA blocks  
@@ -190,7 +197,7 @@ class_target_alphas:
   # Classes not specified here will be masked out from the auxiliary loss
 
 # Training
-epochs: 5
+epochs: 1
 batch_size: 1
 max_steps_per_epoch: null
 gradient_accumulation_steps: 4  # Use to increase effective batch size

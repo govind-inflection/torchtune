@@ -47,8 +47,13 @@ checkpointer:
   recipe_checkpoint: null
   output_dir: ${output_dir}
   model_type: LLAMA3
+  adapter_checkpoint: /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17209/checkpoints/epoch_4/adapter_model.pt
+    # /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17038/checkpoints/epoch_4/adapter_model.pt .99-0.0 finetuned
+  # /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17036/checkpoints/epoch_2/adapter_model.pt .99-0.0 router checkpoint #/mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17007/checkpoints/epoch_1/adapter_model.pt #/mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_16999/checkpoints/epoch_4/adapter_model.pt #/mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_16824/checkpoints/epoch_1/adapter_model.pt
+  load_adapter_from_checkpoint: True
+  # should_load_recipe_state: False
 resume_from_checkpoint: False
-save_adapter_weights_only: True
+save_adapter_weights_only: False
 
 # Dataset and Sampler
 dataset:
@@ -187,10 +192,10 @@ compile: False  # torch.compile the model + loss, True increases speed + decreas
 
 # Logging
 metric_logger:
-  _component_: torchtune.training.metric_logging.WandBLogger
-  project: torchtune
-  # _component_: torchtune.training.metric_logging.DiskLogger
-  # log_dir: ${output_dir}/logs 
+  # _component_: torchtune.training.metric_logging.WandBLogger
+  # project: torchtune
+  _component_: torchtune.training.metric_logging.DiskLogger
+  log_dir: ${output_dir}/logs 
 log_every_n_steps: 1
 log_peak_memory_stats: True
 log_level: INFO  # DEBUG, WARN, etc.

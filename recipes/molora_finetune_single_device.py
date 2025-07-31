@@ -423,6 +423,9 @@ class MoLoRAFinetuneRecipeSingleDevice(FTRecipeInterface):
                 self._apply_molora_to_mlp,
                 self._apply_molora_to_output,
             ),
+            "apply_molora_to_mlp": self._apply_molora_to_mlp,
+            "apply_molora_to_output": self._apply_molora_to_output,
+            "molora_attn_modules": self._molora_attn_modules,
             "peft_type": "MOLORA",
         }
 

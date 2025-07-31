@@ -32,9 +32,10 @@ checkpointer:
   output_dir: ${output_dir}
   model_type: LLAMA3
   # This is the key part - specify the adapter checkpoint path
-  adapter_checkpoint: /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_16617/checkpoints/epoch_49/adapter_model.pt
-  should_load_recipe_state: True
-  recipe_checkpoint: /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_16617/checkpoints/recipe_state/recipe_state.pt
+  adapter_checkpoint: /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17038/checkpoints/epoch_4/adapter_model.pt
+  should_load_recipe_state: False
+  # recipe_checkpoint: /mnt/vast/share/inf2-training/experiments/molora_3_1_8b/job_id_17038/checkpoints/recipe_state/recipe_state.pt
+  load_adapter_from_checkpoint: True
 
 # Environment
 device: cuda
@@ -53,7 +54,7 @@ prompt:
   system: "You are a helpful AI assistant."
   user: "I just got cut from my basketball team."
 max_new_tokens: 300
-temperature: 0.7
+temperature: 0.0
 top_k: 50
 
 enable_kv_cache: True

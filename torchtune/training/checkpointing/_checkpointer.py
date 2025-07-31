@@ -420,9 +420,10 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
         output_dir: Optional[str] = None,
         adapter_checkpoint: str = "adapter_model.pt",
         recipe_checkpoint: str = "recipe_state.pt",
-        resume_from_checkpoint: bool = False,
+        resume_from_checkpoint: Optional[bool] = None,
         safe_serialization: bool = True,
         should_load_recipe_state: bool = False,
+        load_adapter_from_checkpoint: bool = False,
         *,
         keep_last_n_checkpoints: Optional[int] = None,
         enable_dcp: bool = False,
@@ -434,11 +435,20 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
         self._enable_dcp = enable_dcp
         self._output_dir = output_dir
         self._should_load_recipe_state = should_load_recipe_state
+        if load_adapter_from_checkpoint and not self._should_load_recipe_state:
+            self._load_adapter_from_checkpoint = True
+        else:
+            self._load_adapter_from_checkpoint = False
+            logger.warning("load_adapter_from_checkpoint is set to True, but will be ignored because should_load_recipe_state is False")
+
+        
         if resume_from_checkpoint:
             self._should_load_recipe_state = resume_from_checkpoint
             logger.warning(
                 "*resume_from_checkpoint is deprecated. Please use the 'should_load_recipe_state' instead"
             )
+
+        logger.info(f"TESTING _should_load_recipe_state: {self._should_load_recipe_state}, _load_adapter_from_checkpoint: {self._load_adapter_from_checkpoint}")
 
         if recipe_checkpoint != "recipe_state.pt":
             # I don't want to log warning for None, b/c that's been the default for a long time
@@ -507,12 +517,30 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
             self._adapter_checkpoint = os.path.join(
                 checkpoint_dir_to_load_from, adapter_checkpoint
             )
+
+            logger.info(f"TESTING adapter_checkpoint: {self._adapter_checkpoint}")
+            logger.info(f"TESTING adapter_checkpoint exists: {os.path.exists(self._adapter_checkpoint)}")
+
             self._checkpoint_paths = get_model_checkpoint_path(
                 checkpoint_files=checkpoint_files,
                 checkpoint_dir=checkpoint_dir,
                 output_dir=checkpoint_dir_to_load_from,
                 should_load_recipe_state=True,
                 has_adapter_checkpoint=os.path.exists(self._adapter_checkpoint),
+            )
+        elif self._load_adapter_from_checkpoint:
+            # This is a special case where we only want to load the adapter weights from the checkpoint
+            # and not the recipe state. This is useful when we want to load the adapter weights from a checkpoint
+            # and use base model weights from a different checkpoint.
+            self._adapter_checkpoint = adapter_checkpoint
+            assert os.path.exists(self._adapter_checkpoint), f"Adapter checkpoint not found at {self._adapter_checkpoint}"
+            assert output_dir is not None
+            self._checkpoint_paths = get_model_checkpoint_path(
+                checkpoint_files=checkpoint_files,
+                checkpoint_dir=checkpoint_dir,
+                output_dir=output_dir,
+                should_load_recipe_state=False,
+                has_adapter_checkpoint=False, # We don't want to load the adapter weights from the base checkpoint
             )
         else:
             assert output_dir is not None
@@ -719,7 +747,9 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
             )
 
         if self._should_load_recipe_state:
+            logger.info("SHOULD LOAD RECIPE STATE IS TRUE")
             if os.path.exists(self._adapter_checkpoint):
+                logger.info("ADAPTER CHECKPOINT EXISTS")
                 adapter_state_dict = safe_torch_load(self._adapter_checkpoint)
                 converted_state_dict[training.ADAPTER_KEY] = adapter_state_dict
             recipe_state = safe_torch_load(self._recipe_checkpoint, mmap=False)
@@ -730,6 +760,17 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
                 f"\n\trecipe_checkpoint: {self._recipe_checkpoint}"
                 f"\n\tadapter_checkpoint: {self._adapter_checkpoint}"
             )
+
+        elif self._load_adapter_from_checkpoint:
+            logger.info("LOADING ADAPTER FROM CHECKPOINT")
+            adapter_state_dict = safe_torch_load(self._adapter_checkpoint)
+            converted_state_dict[training.ADAPTER_KEY] = adapter_state_dict
+            logger.info(
+                "Not loading recipe state -- loading adapter weights from checkpoint using: "
+                f"\n\tadapter_checkpoint: {self._adapter_checkpoint}"
+            )
+
+        logger.info("SHOULD LOAD RECIPE STATE IS FALSE MAYBE")
 
         return converted_state_dict
 
@@ -868,6 +909,19 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
                 state_dict[training.MODEL_KEY] = llama4_tune_to_hf(
                     state_dict[training.MODEL_KEY],
                 )
+            elif (not adapter_only and training.ADAPTER_CONFIG in state_dict and 
+                  state_dict[training.ADAPTER_CONFIG].get("peft_type") == "MOLORA"):
+                logger.info("SAVING MOLORA AS HF WITH FULL MODEL")
+                state_dict[training.MODEL_KEY] = convert_weights.molora_tune_to_hf(
+                    state_dict[training.MODEL_KEY],
+                    state_dict[training.ADAPTER_KEY],
+                    num_heads=self._config["num_attention_heads"],
+                    num_kv_heads=self._config["num_key_value_heads"],
+                    dim=self._config["hidden_size"],
+                    head_dim=self._config.get("head_dim", None),
+                )
+                # logger.info(state_dict[training.MODEL_KEY].keys())
+
             else:
                 state_dict[training.MODEL_KEY] = convert_weights.tune_to_hf(
                     state_dict[training.MODEL_KEY],
@@ -1017,6 +1071,51 @@ class FullModelHFCheckpointer(_CheckpointerInterface):
             output_dir=ckpt_output_dir,
             ignore_suffixes=SUFFIXES_TO_NOT_COPY,
         )
+        
+        # 2.5. For MoLoRA models, create a proper config.json with MoLoRA parameters
+        if (training.ADAPTER_CONFIG in state_dict and 
+            state_dict[training.ADAPTER_CONFIG].get("peft_type") == "MOLORA"):
+            logger.info("Creating MoLoRA config.json with MoLoRA-specific parameters")
+            
+            # Load the base config
+            base_config_path = os.path.join(self._checkpoint_dir, "config.json")
+            if os.path.exists(base_config_path):
+                with open(base_config_path, "r") as f:
+                    base_config = json.load(f)
+                
+                # Add MoLoRA-specific parameters to the config
+                molora_config = base_config.copy()
+                molora_config.update({
+                    "model_type": "moelora",
+                    "architectures": ["MoELoRAForCausalLM"],
+                    "apply_molora_to_mlp": state_dict[training.ADAPTER_CONFIG].get("apply_molora_to_mlp", False),
+                    "apply_molora_to_output": state_dict[training.ADAPTER_CONFIG].get("apply_molora_to_output", False),
+                    "molora_attn_modules": state_dict[training.ADAPTER_CONFIG].get("target_modules", []),
+                    "molora_num_blocks": state_dict[training.ADAPTER_CONFIG].get("molora_num_blocks", 4),
+                    "lora_rank": state_dict[training.ADAPTER_CONFIG].get("r", 4),
+                    "lora_alpha": state_dict[training.ADAPTER_CONFIG].get("lora_alpha", 8),
+                    "lora_dropout": state_dict[training.ADAPTER_CONFIG].get("lora_dropout", 0.0),
+                    "transformers_version": "4.55.0.dev0",
+                })
+                
+                # Save the MoLoRA config
+                molora_config_path = os.path.join(ckpt_output_dir, "config.json")
+                with open(molora_config_path, "w") as f:
+                    json.dump(molora_config, f, indent=2)
+                logger.info(f"MoLoRA config.json saved to {molora_config_path}")
+            # Update generation_config.json with correct transformers version
+            gen_config_path = os.path.join(self._checkpoint_dir, "generation_config.json")
+            if os.path.exists(gen_config_path):
+                with open(gen_config_path, "r") as f:
+                    gen_config = json.load(f)
+                
+                gen_config["transformers_version"] = "4.55.0.dev0"
+                
+                # Save the updated generation config
+                gen_config_output_path = os.path.join(ckpt_output_dir, "generation_config.json")
+                with open(gen_config_output_path, "w") as f:
+                    json.dump(gen_config, f, indent=2)
+                logger.info(f"Updated generation_config.json saved to {gen_config_output_path}")
 
         # 3. Save the recipe state, excluding the model weights and (if applicable) adapter weights
         if intermediate_checkpoint:

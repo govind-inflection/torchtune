@@ -172,8 +172,8 @@ class MoLoRALinear(nn.Module, AdapterModule):
         self.router_logits = router_logits               # keep for KL loss
         router_weights = F.softmax(router_logits, dim=-1)
 
-        router_alpha = router_weights[..., 0].unsqueeze(-1)
-        out = router_alpha * out                         # α · W₀x
+        # router_alpha = router_weights[..., 0].unsqueeze(-1)
+        # out = router_alpha * out                         # α · W₀x
 
         # Everything past this line is memory-heavy  ──► checkpoint it
         dropout_x   = self.dropout(x)

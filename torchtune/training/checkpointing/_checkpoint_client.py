@@ -102,11 +102,14 @@ class CheckpointClient:
         Builds and returns the user configured Checkpointer.
         """
         if not self._checkpointer:
-            should_load_recipe_state: bool = (
-                False
-                if self._enable_async_checkpointing
-                else self._resume_from_checkpoint
-            )
+            # Check if should_load_recipe_state is in the config
+            cfg_checkpointer = self._cfg.checkpointer
+            if self._enable_async_checkpointing:
+                should_load_recipe_state = False
+            elif hasattr(cfg_checkpointer, 'should_load_recipe_state') or (isinstance(cfg_checkpointer, dict) and 'should_load_recipe_state' in cfg_checkpointer):
+                should_load_recipe_state = cfg_checkpointer['should_load_recipe_state'] if isinstance(cfg_checkpointer, dict) else getattr(cfg_checkpointer, 'should_load_recipe_state')
+            else:
+                should_load_recipe_state = self._resume_from_checkpoint
             self._checkpointer = config.instantiate(
                 self._cfg.checkpointer,
                 should_load_recipe_state=should_load_recipe_state,
