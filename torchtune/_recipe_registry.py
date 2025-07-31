@@ -695,6 +695,17 @@ _ALL_RECIPES = [
         ],
         supports_distributed=True,
     ),
+    Recipe(
+        name="style_transfer_single_device",
+        file_path="style_transfer_single_device.py",
+        configs=[
+            Config(
+                name="qwen3/1.7B_style_transfer_single_device",
+                file_path="qwen3/1.7B_style_transfer_single_device.yaml",
+            ),
+        ],
+        supports_distributed=False,
+    ),
 ]
 
 

@@ -538,6 +538,10 @@ class FullFinetuneRecipeSingleDevice(FTRecipeInterface):
         # Shape [b, s], needed for the loss not the model
         labels = batch.pop("labels")
 
+        # print the input text
+        print(f"Input text: {self._tokenizer.decode(batch['tokens'][0].tolist())}")
+        print(f"Target labels: {self._tokenizer.decode(labels[0].tolist())}")
+
         with self.activations_handling_ctx:
             outputs = self._model(**batch)
 

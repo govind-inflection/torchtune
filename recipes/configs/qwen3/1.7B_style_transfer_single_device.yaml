@@ -1,0 +1,114 @@
+# Config for single-device style transfer finetuning using Qwen3 1.7B model
+# This config uses the StyleTransferFinetuneRecipeSingleDevice recipe with preference datasets
+#
+# This config assumes that you've run the following command before launching:
+#   tune download Qwen/Qwen3-1.7B --output-dir /tmp/Qwen3-1.7B
+#
+# To launch on a single device, run the following command from root:
+#   tune run style_transfer_single_device --config qwen3/1.7B_style_transfer_single_device
+#
+# You can add specific overrides through the command line. For example
+# to override the checkpointer directory while launching training:
+#   tune run style_transfer_single_device --config qwen3/1.7B_style_transfer_single_device checkpointer.checkpoint_dir=<YOUR_CHECKPOINT_DIR>
+#
+# This config works only for training on a single device.
+
+output_dir: /mnt/vast/home/govind/experiments/style_transfer/qwen3_1.7B
+model_dir: /mnt/vast/home/govind/models/Qwen3-1.7B
+
+# Model arguments
+model:
+  _component_: torchtune.models.qwen3.qwen3_1_7b_instruct
+
+# Tokenizer
+tokenizer:
+  _component_: torchtune.models.qwen3.qwen3_tokenizer
+  path: ${model_dir}/vocab.json
+  merges_file: ${model_dir}/merges.txt
+  max_seq_len: null
+
+# Checkpointer
+checkpointer:
+  _component_: torchtune.training.FullModelHFCheckpointer
+  checkpoint_dir: ${model_dir}
+  checkpoint_files: [
+    model-00001-of-00002.safetensors,
+    model-00002-of-00002.safetensors,
+  ]
+  recipe_checkpoint: null
+  output_dir: ${output_dir}
+  model_type: QWEN3
+resume_from_checkpoint: False
+
+# Dataset - Using style transfer dataset for style transfer
+# The StyleTransferDataset converts preference data to instruct chat format
+dataset:
+  _component_: torchtune.datasets.style_transfer_dataset
+  source: json  # Change this to your dataset source
+  data_files: /mnt/vast/home/govind/data/dpo1k.jsonl
+  # new_system_prompt: "You are a text style transformer. Transform the given text to be more engaging, exciting, and well-written while preserving the core meaning and information."
+  split: train
+  train_on_input: True
+  packed: False  # Packed is not supported for style transfer datasets
+
+# Use SFT collate function for style transfer datasets (outputs tokens/labels format)
+collate_fn: torchtune.data.padded_collate_sft
+
+seed: null
+shuffle: True
+
+# Fine-tuning arguments
+epochs: 5
+max_steps_per_epoch: null
+batch_size: 10  # Reduced for memory constraints
+gradient_accumulation_steps: 1  # Effective batch size = 2 * 4 = 8
+optimizer:
+  _component_: torch.optim.AdamW
+  fused: True
+  lr: 1e-4  # Lower learning rate for style transfer
+optimizer_in_bwd: False  # True saves memory. Requires gradient_accumulation_steps=1
+loss:
+  _component_: torchtune.modules.loss.LinearCrossEntropyLoss
+
+# Training env
+device: cuda
+
+# Memory management / performance
+enable_activation_checkpointing: True  # Enable for memory efficiency
+enable_activation_offloading: False  # Enable if you have memory issues
+dtype: bf16
+clip_grad_norm: 1.0  # Gradient clipping for stability
+compile: False  # torch.compile the model + loss, True increases speed + decreases memory
+
+# Logging
+metric_logger:
+  _component_: torchtune.training.metric_logging.WandBLogger
+  log_dir: ${output_dir}/logs
+log_every_n_steps: 10
+log_peak_memory_stats: True
+log_level: INFO  # DEBUG, WARN, etc.
+
+# Profiler (disabled)
+profiler:
+  _component_: torchtune.training.setup_torch_profiler
+  enabled: False
+
+  #Output directory of trace artifacts
+  output_dir: ${output_dir}/profiling_outputs
+
+  #`torch.profiler.ProfilerActivity` types to trace
+  cpu: True
+  cuda: True
+
+  #trace options passed to `torch.profiler.profile`
+  profile_memory: False
+  with_stack: False
+  record_shapes: True
+  with_flops: False
+
+  # `torch.profiler.schedule` options:
+  # wait_steps -> wait, warmup_steps -> warmup, active_steps -> active, num_cycles -> repeat
+  wait_steps: 5
+  warmup_steps: 3
+  active_steps: 2
+  num_cycles: 1 

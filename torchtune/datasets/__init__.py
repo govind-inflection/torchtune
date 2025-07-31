@@ -18,6 +18,7 @@ from torchtune.datasets._samsum import samsum_dataset
 from torchtune.datasets._sft import SFTDataset
 from torchtune.datasets._slimorca import slimorca_dataset
 from torchtune.datasets._stack_exchange_paired import stack_exchange_paired_dataset
+from torchtune.datasets._style_transfer import style_transfer_dataset 
 from torchtune.datasets._text_completion import (
     text_completion_dataset,
     TextCompletionDataset,
@@ -42,6 +43,7 @@ __all__ = [
     "wikitext_dataset",
     "PreferenceDataset",
     "SFTDataset",
+    "style_transfer_dataset",
     "hh_rlhf_helpful_dataset",
     "multimodal",
 ]
